@@ -1,4 +1,10 @@
-# SkyrimNet Brothel 0.4.7
+# SkyrimNet Brothel 0.5.0
+
+> **New in 0.5.0: banning customers, and up to ten brothels.** Talk to anyone and pick *(Ban from
+> the brothel)*: they never become a customer or visit from town again, until you lift it the same
+> way or from the MCM. You can now run up to ten brothels. Nobody sleeps in a brothel any more, and
+> a customer making an offer stops about three metres away, facing the worker. See
+> [Banning customers](#banning-customers) and [What is new in 0.5.0](#what-is-new-in-050).
 
 > **0.4.7 fixes customers left behind or missing with several brothels.** Walking into another
 > brothel could run the switch twice: customers appeared that no brothel kept track of (they stayed
@@ -113,7 +119,7 @@ throughout.
 2. **Make a brothel.** Walk into any interior, choose *Add this interior as a brothel* in the MCM
    (or in the *Manage Brothel* power) and close the menu. Customers move in (three by default, set
    with *Customers*, 0 to 10) and wander about. Their looks are picked at random from vanilla men
-   (and, with *Customers' sex*, women) of several races. You can have up to three brothels; see
+   (and, with *Customers' sex*, women) of several races. You can have up to ten brothels; see
    *Several brothels* below.
 3. **Register workers.** Aim at any adult NPC, a woman or a man, a follower or not, and press
    *Register / unregister worker*. Press it on them again to unregister them. *Register followers*
@@ -166,7 +172,7 @@ in the order pressed.
 |---|---|---|
 | Current brothel | None | The brothel in use: the one you are in, or were in last. |
 | Brothels | 0 / 3 | How many brothels you have. |
-| Add this interior as a brothel | | Makes the interior you stand in one of your brothels (up to 3); customers move in. If it already is one, it becomes the current one. |
+| Add this interior as a brothel | | Makes the interior you stand in one of your brothels (up to 10); customers move in. If it already is one, it becomes the current one. |
 | Brothel list / Close the selected brothel | | Closes the brothel picked in the list: its customers and hired workers leave, and its owner, level and townsfolk are forgotten. |
 | *Customers* | | |
 | Customers | 3 | 0 to 10 of the brothel's own customers. At 0 none stay, and customers come only from the townsfolk and, with *Anyone can be a customer* on, other NPCs in the brothel. Changing it adds or sends away customers once the menu closes; one being served leaves once done. |
@@ -175,6 +181,8 @@ in the order pressed.
 | Allow same-sex | Off | Off: customers are always of the other sex from the worker (or you). On: same-sex pairs too. |
 | Anyone can be a customer | On | Other adult NPCs in the brothel can be customers too. Registered workers and hostile NPCs never are, and your followers only with the setting below; a worker's relatives are never paired with that worker (they can be customers of the others). |
 | Followers can be customers | Off | Your followers in the brothel can be customers too, while *Anyone can be a customer* is on. Followers registered as workers never are. |
+| Banned customers | | Everyone you have banned (see *Banning customers* below). |
+| Lift the selected ban | | Lifts the ban of the one picked in *Banned customers*. |
 | *Scenes* | | |
 | Beds | Always use | *Always use*: the scene takes place on a free bed in the brothel (a double bed first), or where the pair stands if none is free. *Follow the framework*: SexLab's or OStim's own bed setting decides. |
 | Sex framework | SexLab | Only when both OStim and SexLab are installed: which one plays the brothel's scenes (with only one installed, that one is used). A change applies to the scenes that start afterwards; scenes already starting or playing finish in the framework they began in. |
@@ -278,7 +286,7 @@ decide it.
 
 ## Notes and limits
 
-- Up to three brothels, each with 0 to 10 customers of its own. Only interiors can be a brothel.
+- Up to ten brothels, each with 0 to 10 customers of its own. Only interiors can be a brothel.
 - Several pairs can run at once (*Pairs at once*, up to 12). Their offers are spoken one after
   another through SkyrimNet, so later pairs may start their scenes a little later.
 - Beds: one pair picks and claims a bed at a time, so two pairs never get the same bed. A double
@@ -405,7 +413,8 @@ The brothel finds it on its own: without it, or with *Scout people in debt* off,
    pick *(Offer work at the brothel to pay off the debt)*.
 2. Pick how to put it from the AI-written lines. With one brothel the lines differ in how you put
    it (kindly, or as plain business); with several, each line names one of your brothels, and the
-   one you pick is where they will work.
+   one you pick is where they will work. At most four are offered: the current one, then the others
+   whose front door is nearest you.
 3. They agree or refuse, by *Chance a debtor accepts*, and say so in their own words.
 4. If they agree, they become a worker and walk to that brothel. Out of your sight they are moved
    in through its front door, so a far one does not take days. Once there they stay in the
@@ -437,7 +446,7 @@ too. It needs no other mod; it works anywhere while you have at least one brothe
 1. Talk to an adult who owes nothing and is not already a worker or one of a brothel's own
    customers, and pick *(Offer work at the brothel)*.
 2. Pick how to put it from the AI-written lines: with one brothel, temptingly (easy money) or as
-   plain business; with several, each line names one of your brothels.
+   plain business; with several, each line names one of your brothels (at most four, as above).
 3. They agree or refuse, by *Chance someone accepts* (10% by default), and say so in their own
    words.
 4. If they agree, they become a worker and go to that brothel, the same way a scouted debtor does.
@@ -446,9 +455,25 @@ too. It needs no other mod; it works anywhere while you have at least one brothe
    are in the brothel, they tell you they are quitting and why, in their own words, then go back
    to their own life. You get a notification either way, and SkyrimNet remembers it.
 
+## Banning customers
+
+New in 0.5.0. Talk to anyone who is not one of your workers, while you have a brothel, and pick
+*(Ban from the brothel)*. From then on they:
+
+- are never a customer in any of your brothels (sent automatically, *Send a customer*, a worker's
+  invitation or the owner's recommendation alike),
+- never come over from town,
+- are not offered your *(Offer your company)* topic.
+
+A deal with them that is under way falls through (the gold goes back), a visitor goes home, and one
+of the brothel's own customers you ban leaves and another takes their place. Talk to them again
+and pick *(Lift the ban from the brothel)*, or pick them in *Banned customers* on the *Brothel*
+page and use *Lift the selected ban*. The ban is kept in your save.
+
 ## Several brothels
 
-You can run up to three brothels at once (a fourth slot is kept for later use).
+You can run up to ten brothels at once (one more slot is kept for later use). Before 0.5.0 the
+limit was three; a save from then keeps its brothels as they are.
 
 - *Add this interior as a brothel* adds the interior you stand in; customers move in. Your other
   brothels stay as they are.
@@ -557,6 +582,25 @@ How 1.6x differs from P+:
 
 Close every brothel in the MCM first so the customers and hired workers are removed and visitors
 go home, save, then disable the mod.
+
+## What is new in 0.5.0
+
+- **Banning customers.** Talk to anyone and pick *(Ban from the brothel)*: they are never a
+  customer and never visit from town until you lift it, by talking to them again or from the new
+  *Banned customers* list on the *Brothel* page. See [Banning customers](#banning-customers).
+- **Up to ten brothels**, up from three. Your brothels from an older save stay as they are. When
+  you scout someone with several brothels, at most four are offered: the current one and the
+  nearest others.
+- **Nobody sleeps in the brothel.** The brothel's own customers, its hired workers and scouted
+  workers went to bed in the brothel's beds at night. They now stay up at any hour (they still
+  sit, eat and talk). Other registered workers keep their own routine.
+- **Customers stop within earshot.** A customer walking over to make an offer now stops about
+  three metres away and turns to face the worker, instead of pressing up to them for the whole
+  talk; they walk over again only if they drift far apart.
+- **No floating workers.** A worker sitting down or getting up was held in place mid-way and could
+  float in the air. They are now held only once standing; one who is sitting stays seated.
+- The plugin changed (new records for the ban and the no-sleep package): replace
+  `skyrimnet_Brothel.esp` too.
 
 ## What is new in 0.4.7
 

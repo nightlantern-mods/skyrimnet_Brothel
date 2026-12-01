@@ -58,6 +58,12 @@
     "scoutquitafter": " has paid off the debt and leaves the brothel.",
     "recruittopic": "(Offer work at the brothel)",
     "recruitquitbefore": "",
-    "recruitquitafter": " has quit the brothel and leaves."
+    "recruitquitafter": " has quit the brothel and leaves.",
+    "bantopic": "(Ban from the brothel)",
+    "unbantopic": "(Lift the ban from the brothel)",
+    "bannedbefore": "",
+    "bannedafter": " is banned from the brothel.",
+    "unbannedbefore": "",
+    "unbannedafter": " may come to the brothel again."
   }
 }

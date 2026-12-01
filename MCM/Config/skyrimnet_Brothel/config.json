@@ -131,6 +131,27 @@
 					}
 				},
 				{
+					"id": "sBannedPick:General",
+					"type": "menu",
+					"text": "$SNB_BannedList",
+					"help": "$SNB_BannedListHelp",
+					"valueOptions": {
+						"sourceType": "ModSettingString",
+						"options": [
+							"$SNB_None"
+						]
+					}
+				},
+				{
+					"type": "text",
+					"text": "$SNB_LiftBan",
+					"help": "$SNB_LiftBanHelp",
+					"action": {
+						"type": "CallFunction",
+						"function": "LiftPickedBan"
+					}
+				},
+				{
 					"type": "header",
 					"text": "$SNB_HeaderScene",
 					"position": 1

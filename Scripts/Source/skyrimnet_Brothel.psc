@@ -30,7 +30,12 @@ Int Property FormTypeFurniture = 40 AutoReadOnly
 ; Pairs without a bed start at least this far from the other pairs' scenes when they can.
 Float Property SceneSpacing = 250.0 AutoReadOnly
 ; How close the customer comes to the worker to talk.
-Float Property TalkDistance = 150.0 AutoReadOnly
+; Close enough to talk: within earshot, not face to face. A brothel is no back alley; nobody needs
+; to whisper, and walking up close made the two push into each other around furniture.
+Float Property TalkDistance = 210.0 AutoReadOnly ; about 3 m
+; Farther apart than this while they talk (the player walked off with one, another mod moved one):
+; the one who walked over walks back.
+Float Property DriftDistance = 1000.0 AutoReadOnly
 ; How long the walk over may take, and how long the walker may stop getting closer, before he is
 ; placed in front of the other one (see ApproachWorker).
 Float Property ApproachTimeoutSeconds = 20.0 AutoReadOnly
@@ -871,7 +876,7 @@ Function SyncCustomersLocked()
 	Int i = 0
 	While i < customers.Length
 		Actor one = customers[i]
-		If one && (one.IsDead() || one.IsDisabled()) && !IsInDeal(one)
+		If one && (one.IsDead() || one.IsDisabled() || IsBanned(one)) && !IsInDeal(one)
 			one.Disable()
 			one.Delete()
 			customers[i] = None
@@ -1120,8 +1125,8 @@ EndFunction
 ; Registered workers are shared: a worker takes customers in whichever brothel she is in. Hired
 ; workers belong to the brothel that hired them. MCM settings are shared by all brothels.
 
-Int Property BrothelSlots = 4 AutoReadOnly
-Int Property MaxUserBrothels = 3 AutoReadOnly
+Int Property BrothelSlots = 11 AutoReadOnly
+Int Property MaxUserBrothels = 10 AutoReadOnly
 
 Cell[] brothelCells
 Int currentSlot = -1
@@ -1130,12 +1135,24 @@ Bool brothelGrossSynced
 String[] brothelMenuNames
 Int[] brothelMenuSlots
 
-; Saves from before several brothels: their one brothel becomes the first.
+; Saves from before several brothels: their one brothel becomes the first. Saves from 0.2.0 to 0.4.7
+; hold 4 slots (3 brothels and the one kept for later): their brothels keep their slot numbers, which
+; the hired workers' SNB_HiredSlot and currentSlot refer to; the kept slot was never used.
 Function GrowBrothelSlots()
-	If brothelCells
+	If brothelCells && brothelCells.Length >= BrothelSlots
 		Return
 	EndIf
-	brothelCells = new Cell[4]
+	Cell[] grown = new Cell[11]
+	If brothelCells
+		Int i = 0
+		While i < brothelCells.Length && i < grown.Length
+			grown[i] = brothelCells[i]
+			i += 1
+		EndWhile
+		brothelCells = grown
+		Return
+	EndIf
+	brothelCells = grown
 	currentSlot = -1
 	If brothelCell
 		brothelCells[0] = brothelCell
@@ -1679,7 +1696,7 @@ EndFunction
 ; worker, one of the brothel's own customers or hostile.
 Bool Function CanVisit(Actor person)
 	Actor player = Game.GetPlayer()
-	Return person && person != player && !person.IsDead() && !person.IsDisabled() && !person.IsChild() \
+	Return person && person != player && !IsBanned(person) && !person.IsDead() && !person.IsDisabled() && !person.IsChild() \
 		&& IsPerson(person) && !person.IsGuard() && !person.IsPlayerTeammate() \
 		&& !person.IsInFaction(Game.GetFormFromFile(0x05C84E, "Skyrim.esm") as Faction) \
 		&& workers.Find(person) < 0 && customers.Find(person) < 0 && person != brothelOwner && !person.IsHostileToActor(player) \
@@ -1955,6 +1972,15 @@ Function UpdateOwnerTalk()
 	Else
 		recruitOnOff.SetValue(0.0)
 	EndIf
+	; Banning a customer: offered to anyone (not a worker) while the player has a brothel.
+	GlobalVariable banOnOff = Game.GetFormFromFile(PlayerBanTalkID, PluginName) as GlobalVariable
+	If brothelCells && BrothelCount() > 0
+		banOnOff.SetValue(1.0)
+	Else
+		banOnOff.SetValue(0.0)
+	EndIf
+	Game.GetFormFromFile(BanTopicID, PluginName).SetName(Phrase("bantopic", "(Ban from the brothel)"))
+	Game.GetFormFromFile(UnbanTopicID, PluginName).SetName(Phrase("unbantopic", "(Lift the ban from the brothel)"))
 	Form recruitTopic = Game.GetFormFromFile(RecruitTopicID, PluginName)
 	recruitTopic.SetName(Phrase("recruitTopic", "(Offer work at the brothel)"))
 	If GetModSettingBool("bDebugLog:General") && !topicNamesLogged
@@ -2699,6 +2725,7 @@ Event OnPageSelect(String a_page)
 	RefreshWorkerMenu()
 	RefreshOwnerMenu()
 	RefreshBrothelMenu()
+	RefreshBannedMenu()
 	ShowLevels()
 	RefreshMenu()
 EndEvent
@@ -4122,12 +4149,9 @@ EndFunction
 ; Also the other way round: ApproachWorker(worker, customer) sends a soliciting worker to the
 ; customer, who then stands still.
 Function ApproachWorker(Actor customer, Actor worker)
-	If worker != Game.GetPlayer()
-		worker.SetDontMove(True)
-	EndIf
-	PO3_SKSEFunctions.SetLinkedRef(customer, worker, TalkLink())
-	ActorUtil.AddPackageOverride(customer, TravelPackage(), 100)
-	customer.EvaluatePackage()
+	HoldStill(worker)
+	StorageUtil.SetIntValue(customer, WalkerKey, 1)
+	WalkTo(customer, worker)
 	; A walker caught on a door frame or furniture never arrives: once he has stopped getting closer
 	; for ApproachStuckSeconds (or ApproachTimeoutSeconds have passed), he is placed in front of the
 	; other one.
@@ -4137,6 +4161,7 @@ Function ApproachWorker(Actor customer, Actor worker)
 	While waited < ApproachTimeoutSeconds && stuckFor < ApproachStuckSeconds && customer.GetDistance(worker) > TalkDistance
 		Utility.Wait(0.5)
 		waited += 0.5
+		HoldStill(worker)
 		Float distance = customer.GetDistance(worker)
 		If distance < closest - 20.0
 			closest = distance
@@ -4147,24 +4172,90 @@ Function ApproachWorker(Actor customer, Actor worker)
 	EndWhile
 	If customer.GetDistance(worker) > TalkDistance + 50.0
 		Float angle = worker.GetAngleZ()
-		customer.MoveTo(worker, 90.0 * Math.Sin(angle), 90.0 * Math.Cos(angle), 0.0)
+		customer.MoveTo(worker, 150.0 * Math.Sin(angle), 150.0 * Math.Cos(angle), 0.0)
 	EndIf
+	; In earshot: he stops where he is. Before 0.4.8 the walk stayed on for the whole talk, so he kept
+	; pressing up to her (and was sent again every half second), and the two never settled.
+	StopWalking(customer, worker)
 EndFunction
 
-; While the pair talks: sends the customer back to the worker if they have drifted apart (the
-; player may walk about).
+; Who walked over in a deal (the customer, or a soliciting worker), kept on them until the deal ends.
+String Property WalkerKey = "SNB_Walker" AutoReadOnly
+
+Function WalkTo(Actor walker, Actor target)
+	walker.SetDontMove(False)
+	StorageUtil.UnsetIntValue(walker, HeldKey)
+	PO3_SKSEFunctions.SetLinkedRef(walker, target, TalkLink())
+	ActorUtil.AddPackageOverride(walker, TravelPackage(), 100)
+	walker.EvaluatePackage()
+	StorageUtil.SetIntValue(walker, WalkingKey, 1)
+EndFunction
+
+Function StopWalking(Actor walker, Actor target)
+	ActorUtil.RemovePackageOverride(walker, TravelPackage())
+	walker.EvaluatePackage()
+	FaceTowards(walker, target)
+	HoldStill(walker)
+	StorageUtil.UnsetIntValue(walker, WalkingKey)
+EndFunction
+
+; Turns the walker to face the other one. Stopping mid-stride left them facing the way they had been
+; walking, and MoveTo (the stuck fallback) gives the target's own heading, so the customer stood
+; with his back to the worker while making his offer. Not for one sitting, nor for the player.
+Function FaceTowards(Actor one, Actor other)
+	If !one || !other || one == Game.GetPlayer() || one.GetSitState() != 0
+		Return
+	EndIf
+	one.SetAngle(0.0, 0.0, one.GetAngleZ() + one.GetHeadingAngle(other))
+EndFunction
+
+; Keeps one of the pair where they are while they talk, but only once they stand: one sitting in a
+; chair (or on a bed) is left sitting, and one getting up or sitting down is let finish. Freezing
+; someone halfway out of a chair left them floating in the air (seen in 0.4.7). Called again every
+; half second (ApproachWorker, KeepClose), so one who stands up later is held then.
+Function HoldStill(Actor one)
+	If !one || one == Game.GetPlayer() || StorageUtil.GetIntValue(one, HeldKey) == 1 || one.GetSitState() != 0
+		Return
+	EndIf
+	one.SetDontMove(True)
+	StorageUtil.SetIntValue(one, HeldKey, 1)
+EndFunction
+
+String Property HeldKey = "SNB_Held" AutoReadOnly
+
+; Set while the walker is on the way (ApproachWorker, or KeepClose sending them back).
+String Property WalkingKey = "SNB_Walking" AutoReadOnly
+
+; While the pair talks: the one who walked over walks back only if they have drifted out of earshot,
+; and stops again once back in it. Called every half second, so it does nothing in between.
 Function KeepClose(Int slot)
 	If slot < 0
 		Return
 	EndIf
 	Actor customer = dealCustomers[slot]
 	Actor worker = dealWorkers[slot]
-	If customer && worker && customer.GetDistance(worker) > TalkDistance + 50.0
-		; Whichever of the two walked over (the customer, or a soliciting worker) goes back.
-		customer.EvaluatePackage()
-		If worker != Game.GetPlayer()
-			worker.EvaluatePackage()
-		EndIf
+	If !customer || !worker
+		Return
+	EndIf
+	Actor walker = customer
+	Actor target = worker
+	If StorageUtil.GetIntValue(worker, WalkerKey) == 1
+		walker = worker
+		target = customer
+	EndIf
+	If walker == Game.GetPlayer()
+		Return
+	EndIf
+	HoldStill(target)
+	Float distance = walker.GetDistance(target)
+	Bool walking = StorageUtil.GetIntValue(walker, WalkingKey) == 1
+	If !walking
+		HoldStill(walker)
+	EndIf
+	If !walking && distance > DriftDistance
+		WalkTo(walker, target)
+	ElseIf walking && distance <= TalkDistance
+		StopWalking(walker, target)
 	EndIf
 EndFunction
 
@@ -4179,6 +4270,9 @@ Function ReleaseHold(Int slot)
 	While i < 2
 		Actor one = pair[i]
 		If one && one != player
+			StorageUtil.UnsetIntValue(one, WalkerKey)
+			StorageUtil.UnsetIntValue(one, WalkingKey)
+			StorageUtil.UnsetIntValue(one, HeldKey)
 			ActorUtil.RemovePackageOverride(one, TravelPackage())
 			PO3_SKSEFunctions.SetLinkedRef(one, None, TalkLink())
 			one.SetDontMove(False)
@@ -4406,7 +4500,7 @@ Bool Function IsFreeCustomer(Actor candidate, Actor worker)
 	; them; SexLab cannot use them.
 	; A registered worker is never a customer, even one who was in the town's pool before she was
 	; registered.
-	If !candidate || candidate == worker || candidate == brothelOwner || workers.Find(candidate) >= 0 \
+	If !candidate || candidate == worker || candidate == brothelOwner || IsBanned(candidate) || workers.Find(candidate) >= 0 \
 			|| candidate.IsDisabled() || !candidate.Is3DLoaded() \
 			|| candidate.IsDead() || candidate.IsInCombat() \
 			|| candidate.GetParentCell() != brothelCell || IsInDeal(candidate) || InScene(candidate)
@@ -5734,6 +5828,49 @@ EndFunction
 ; told it (AskPlayer's answerNote). With one brothel the lines differ in how the offer is put; with
 ; several, each line offers work at one of them, and the brothel picked is where the NPC goes. On
 ; yes the NPC becomes a worker and sets off for that brothel.
+; The brothels a scouting offer names, one line each (the choices menu holds MaxScoutBrothels plus
+; "never mind"): the current one first, then the others nearest the player first, by the player's
+; distance to their front door outside; one whose door is unknown or in another worldspace comes
+; last. Unused places are None.
+Int Property MaxScoutBrothels = 4 AutoReadOnly
+
+Cell[] Function BrothelsOnOffer()
+	Cell[] offered = new Cell[4]
+	Int count = 0
+	If brothelCell
+		offered[0] = brothelCell
+		count = 1
+	EndIf
+	Actor player = Game.GetPlayer()
+	Bool[] taken = new Bool[11]
+	While count < MaxScoutBrothels
+		Int best = -1
+		Float bestDistance = 0.0
+		Int b = 0
+		While b < MaxUserBrothels
+			If brothelCells[b] && brothelCells[b] != brothelCell && !taken[b]
+				Float distance = 1000000000.0
+				ObjectReference frontDoor = OutsideDoorOf(brothelCells[b])
+				If frontDoor && player.GetWorldSpace() && player.GetWorldSpace() == frontDoor.GetWorldSpace()
+					distance = player.GetDistance(frontDoor)
+				EndIf
+				If best < 0 || distance < bestDistance
+					best = b
+					bestDistance = distance
+				EndIf
+			EndIf
+			b += 1
+		EndWhile
+		If best < 0
+			Return offered
+		EndIf
+		taken[best] = True
+		offered[count] = brothelCells[best]
+		count += 1
+	EndWhile
+	Return offered
+EndFunction
+
 Function PlayerScouts(Actor npc, Bool forDebt = True)
 	Actor player = Game.GetPlayer()
 	If !npc || npc.IsDead() || workers.Find(npc) >= 0
@@ -5758,20 +5895,10 @@ Function PlayerScouts(Actor npc, Bool forDebt = True)
 		Debug.Notification("$SNB_WorkerListFull")
 		Return
 	EndIf
-	; The brothels on offer, the current one first.
-	Cell[] offered = new Cell[3]
+	Cell[] offered = BrothelsOnOffer()
 	Int count = 0
-	If brothelCell
-		offered[0] = brothelCell
-		count = 1
-	EndIf
-	Int b = 0
-	While b < MaxUserBrothels && count < offered.Length
-		If brothelCells[b] && offered.Find(brothelCells[b]) < 0
-			offered[count] = brothelCells[b]
-			count += 1
-		EndIf
-		b += 1
+	While count < offered.Length && offered[count]
+		count += 1
 	EndWhile
 	If count == 0
 		Return
@@ -6085,12 +6212,21 @@ Function SettleScout(Actor npc)
 	ActorUtil.RemovePackageOverride(npc, VisitTravelPackage())
 	ActorUtil.RemovePackageOverride(npc, VisitWaitPackage())
 	PO3_SKSEFunctions.SetLinkedRef(npc, None, VisitLink())
+	ActorUtil.RemovePackageOverride(npc, OldSandboxPackage())
 	ActorUtil.AddPackageOverride(npc, ScoutSandboxPackage(), 60)
 	npc.EvaluatePackage()
 EndFunction
 
+; The brothel's own sandbox (0x837): Skyrim's DefaultSandboxCurrentLocation1024 with sleeping off,
+; as the customers and hired workers have it on their records, so nobody goes to bed in a brothel
+; that is open at all hours. 0.4.7 and earlier used the vanilla one (OldSandboxPackage), which let
+; them sleep there at night.
 Package Function ScoutSandboxPackage()
-	Return Game.GetFormFromFile(0x0BFB6B, "Skyrim.esm") as Package ; DefaultSandboxCurrentLocation1024, as the hired workers have
+	Return Game.GetFormFromFile(0x837, PluginName) as Package
+EndFunction
+
+Package Function OldSandboxPackage()
+	Return Game.GetFormFromFile(0x0BFB6B, "Skyrim.esm") as Package
 EndFunction
 
 ; On every load: scouted workers already in their brothel move about it, also those that 0.4.1
@@ -6124,6 +6260,7 @@ Function ForgetScout(Actor npc)
 	ActorUtil.RemovePackageOverride(npc, VisitTravelPackage())
 	ActorUtil.RemovePackageOverride(npc, VisitWaitPackage())
 	ActorUtil.RemovePackageOverride(npc, ScoutSandboxPackage())
+	ActorUtil.RemovePackageOverride(npc, OldSandboxPackage())
 	PO3_SKSEFunctions.SetLinkedRef(npc, None, VisitLink())
 	npc.EvaluatePackage()
 EndFunction
@@ -6194,4 +6331,129 @@ Function DebtPaidOff(Actor worker)
 	If GetModSettingBool("bDebugLog:General")
 		DebugLog("Scouting: " + n + " paid off the debt, quits " + quits)
 	EndIf
+EndFunction
+
+; ---------------------------------------------------------------------------------------------
+; Banned customers
+; ---------------------------------------------------------------------------------------------
+
+; The player bans someone from the brothels by talking to them: (Ban from the brothel), and lifts it
+; the same way. A banned NPC is never a customer in any brothel (IsFreeCustomer), never visits from
+; town (CanVisit), and is not offered the player's own (Offer your company) topic (a condition on
+; it). The ban is BannedFaction membership, kept in the save; SNB_Banned (on no form) lists them for
+; the MCM. One of the brothel's own customers who is banned is replaced (SyncCustomersLocked).
+
+Int Property BannedFactionID = 0x838 AutoReadOnly
+Int Property PlayerBanTalkID = 0x839 AutoReadOnly
+Int Property BanTopicID = 0x83B AutoReadOnly
+Int Property UnbanTopicID = 0x83E AutoReadOnly
+String Property BannedKey = "SNB_Banned" AutoReadOnly
+
+Faction Function BannedFaction()
+	Return Game.GetFormFromFile(BannedFactionID, PluginName) as Faction
+EndFunction
+
+Bool Function IsBanned(Actor akActor)
+	Return akActor && akActor.IsInFaction(BannedFaction())
+EndFunction
+
+Function BanTopicChosen(Actor npc)
+	If !npc || IsBanned(npc)
+		Return
+	EndIf
+	npc.AddToFaction(BannedFaction())
+	StorageUtil.FormListAdd(None, BannedKey, npc, False)
+	Debug.Notification(Phrase("bannedbefore", "") + npc.GetDisplayName() + Phrase("bannedafter", " is banned from the brothel."))
+	If GetModSettingBool("bDebugLog:General")
+		DebugLog("Banned: " + npc.GetDisplayName())
+	EndIf
+	; A deal in flight with them as the customer falls through (the gold goes back).
+	Int slot = 0
+	While slot < DealSlots
+		If dealStates[slot] != DealFree && dealCustomers[slot] == npc
+			ReleaseDeal(slot)
+		EndIf
+		slot += 1
+	EndWhile
+	; A visitor goes home.
+	Int i = 0
+	While visitors && i < MaxVisitors
+		If visitors[i] == npc
+			ReleaseVisitor(i)
+		EndIf
+		i += 1
+	EndWhile
+	; One of the brothel's own customers leaves and another takes their place.
+	If customers.Find(npc) >= 0
+		SyncCounts()
+	EndIf
+EndFunction
+
+Function UnbanTopicChosen(Actor npc)
+	If !npc || !IsBanned(npc)
+		Return
+	EndIf
+	LiftBan(npc)
+EndFunction
+
+Function LiftBan(Actor npc)
+	npc.RemoveFromFaction(BannedFaction())
+	StorageUtil.FormListRemove(None, BannedKey, npc, True)
+	Debug.Notification(Phrase("unbannedbefore", "") + npc.GetDisplayName() + Phrase("unbannedafter", " may come to the brothel again."))
+	If GetModSettingBool("bDebugLog:General")
+		DebugLog("Ban lifted: " + npc.GetDisplayName())
+	EndIf
+EndFunction
+
+; The MCM's ban list, refilled when a page is shown (OnPageSelect), as the worker list is.
+String[] bannedMenuNames
+Actor[] bannedMenuActors
+
+Function RefreshBannedMenu()
+	Form[] stored = StorageUtil.FormListToArray(None, BannedKey)
+	Int count = 0
+	Int i = 0
+	While i < stored.Length
+		Actor one = stored[i] as Actor
+		If one && IsBanned(one)
+			count += 1
+		EndIf
+		i += 1
+	EndWhile
+	If count == 0
+		bannedMenuNames = new String[1]
+		bannedMenuNames[0] = "$SNB_None"
+		bannedMenuActors = new Actor[1]
+	Else
+		bannedMenuNames = Utility.CreateStringArray(count)
+		bannedMenuActors = PapyrusUtil.ActorArray(count)
+		Int n = 0
+		i = 0
+		While i < stored.Length
+			Actor one = stored[i] as Actor
+			If one && IsBanned(one)
+				bannedMenuNames[n] = one.GetDisplayName()
+				bannedMenuActors[n] = one
+				n += 1
+			EndIf
+			i += 1
+		EndWhile
+	EndIf
+	SetMenuOptions("sBannedPick:General", bannedMenuNames, bannedMenuNames)
+	If bannedMenuNames.Find(GetModSettingString("sBannedPick:General")) < 0
+		SetModSettingString("sBannedPick:General", bannedMenuNames[0])
+	EndIf
+EndFunction
+
+; MCM button: lifts the ban of the one picked in the ban list.
+Function LiftPickedBan()
+	Int index = -1
+	If bannedMenuNames
+		index = bannedMenuNames.Find(GetModSettingString("sBannedPick:General"))
+	EndIf
+	If index >= 0 && index < bannedMenuActors.Length && bannedMenuActors[index]
+		LiftBan(bannedMenuActors[index])
+	EndIf
+	RefreshBannedMenu()
+	RefreshMenu()
 EndFunction
